@@ -167,6 +167,12 @@ class JoyTeleopTopicCommand(JoyTeleopCommand):
                     parent, attr_name = res
                     setattr(parent, attr_name, param['value'])
 
+        # A parameter for resetting velocity commands to 0
+        if 'deadman_zeroing_enable' in config:
+            self.deadman_zeroing_enable = config['deadman_zeroing_enable']
+        else:
+            self.deadman_zeroing_enable = False # no need for e.g. position commands
+
         # An 'axis_mapping' takes data from one part of the message and scales and offsets it to
         # publish if an activation happens.  This is typically used to take joystick analog data
         # and republish it as a cmd_vel.  It is mutually exclusive with a 'message_value'.
@@ -215,9 +221,19 @@ class JoyTeleopTopicCommand(JoyTeleopCommand):
 
         last_active = self.active
         self.update_active_from_buttons_and_axes(joy_state)
-        if not self.active:
-            return
         if self.msg_value is not None and last_active == self.active:
+            return
+
+        if self.deadman_zeroing_enable:
+            if last_active != self.active:
+                if last_active:
+                    empty_msg = self.topic_type()
+                    node.get_logger().warn('Deadman switch deactivated, zeroing twist command once...')
+                    if hasattr(empty_msg, 'header'):
+                        empty_msg.header.stamp = node.get_clock().now().to_msg()
+                    self.pub.publish(empty_msg)
+
+        if not self.active:
             return
 
         if self.msg_value is not None:
